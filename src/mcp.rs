@@ -33,18 +33,216 @@ pub const TOOLS: &[(&str, &str)] = &[
     ("rust_tx_apply_patch", "Apply an exact search/replace patch to a file, validate with `cargo check` and `cargo test`, and auto-rollback on failure."),
     ("rust_contracts_audit", "Audit OpenAPI and AsyncAPI contract files in the workspace or `docs/`."),
     ("rust_mine_conventions", "Mine competing Rust patterns across the workspace ('Git proposes, the human decides')."),
+    ("rust_set_phase", "Switch active MCP tool phase (`learning`, `design`, `build`, `delivery`, or `all`) to cut schema tokens and emit `notifications/tools/list_changed`."),
+    ("rust_guide", "Infer the optimal rustjig phase from a natural-language goal, activate it, and return the playbook and next step."),
 ];
 
+pub const PROMPTS: &[(&str, &str)] = &[
+    ("rustjig_learn", "Activa la fase de aprendizaje para explorar el código Rust, símbolos y convenciones."),
+    ("rustjig_design", "Activa la fase de diseño para auditar contratos OpenAPI/AsyncAPI y diseñar tipos y traits puros."),
+    ("rustjig_build", "Activa la fase de construcción TDD (1 archivo por turno con validación cargo check/clippy/test)."),
+    ("rustjig_harden", "Endurece el código: revisa unwrap/expect/panic/todo/unsafe y valida con audit, clippy y mutants."),
+    ("rustjig_deliver", "Activa la fase de entrega: audita contratos, actualiza Antora docs y ejecuta el gate rust_prepare_pr."),
+];
+
+pub fn normalize_phase(p: &str) -> &'static str {
+    match p.trim().to_ascii_lowercase().as_str() {
+        "learning" | "learn" | "stdlib" => "learning",
+        "design" | "contracts" | "discover" => "design",
+        "build" | "implement" | "verify" | "code" | "test" => "build",
+        "delivery" | "deliver" | "docs" | "pr" | "ship" => "delivery",
+        _ => "all",
+    }
+}
+
+pub fn phase_tool_allowlist(phase: &str) -> Option<&'static [&'static str]> {
+    match normalize_phase(phase) {
+        "learning" => Some(&[
+            "rust_guide",
+            "rust_set_phase",
+            "rust_search_code",
+            "rust_symbols",
+            "rust_explain",
+            "rust_mine_conventions",
+        ]),
+        "design" => Some(&[
+            "rust_guide",
+            "rust_set_phase",
+            "rust_contracts_audit",
+            "rust_symbols",
+            "rust_search_code",
+            "rust_mine_conventions",
+            "rust_route_intent",
+        ]),
+        "build" => Some(&[
+            "rust_guide",
+            "rust_set_phase",
+            "rust_tx_apply_patch",
+            "rust_tx_status",
+            "rust_tx_rollback",
+            "rust_check",
+            "rust_clippy",
+            "rust_fmt_check",
+            "rust_test",
+            "rust_audit",
+            "rust_lsp_diagnostics",
+            "rust_mutants",
+            "rust_debug_check",
+        ]),
+        "delivery" => Some(&[
+            "rust_guide",
+            "rust_set_phase",
+            "rust_contracts_audit",
+            "rust_doc_next_slice",
+            "rust_doc_commit_slice",
+            "rust_doc_render",
+            "rust_prepare_pr",
+            "rust_human_prompt",
+            "rust_baseline_snapshot",
+            "rust_audit",
+        ]),
+        _ => None,
+    }
+}
+
+pub fn infer_phase_from_intent(intent: &str) -> &'static str {
+    let low = format!(" {} ", intent.trim().to_ascii_lowercase());
+    if low.contains(" pr ")
+        || low.contains(" pr,")
+        || low.contains(" pr.")
+        || low.contains("pull request")
+        || low.contains("antora")
+        || low.contains("document")
+        || low.contains("docs")
+        || low.contains("release")
+        || low.contains("merge")
+    {
+        "delivery"
+    } else if low.contains("openapi")
+        || low.contains("asyncapi")
+        || low.contains("contrat")
+        || low.contains("contract")
+        || low.contains("diseñ")
+        || low.contains("design")
+        || low.contains("discover")
+        || low.contains("arquitect")
+    {
+        "design"
+    } else if low.contains("learn")
+        || low.contains("aprend")
+        || low.contains("explor")
+        || low.contains("entender")
+        || low.contains("estudi")
+        || low.contains("símbol")
+        || low.contains("symbol")
+    {
+        "learning"
+    } else if low.contains("all") || low.contains("todas") {
+        "all"
+    } else {
+        "build"
+    }
+}
+
+pub fn format_phase_activation(phase: &str) -> String {
+    let norm = normalize_phase(phase);
+    match phase_tool_allowlist(norm) {
+        None => format!(
+            "STATUS: PHASE_ACTIVE (all — {} tools exposed)\n\
+             NOTE: Use rust_set_phase('learning'|'design'|'build'|'delivery') to reduce MCP schema tokens.\n\
+             NEXT_STEP: Call rust_guide with your goal in natural language, or invoke any tool directly.",
+            TOOLS.len()
+        ),
+        Some(allow) => format!(
+            "STATUS: PHASE_ACTIVE ({norm} — {} tools exposed instead of {})\n\
+             ACTIVE_TOOLS: {}\n\
+             NOTIFICATION: Sent notifications/tools/list_changed to IDE.\n\
+             NEXT_STEP: Work on 1 Rust file per turn and validate with the active phase tools.",
+            allow.len(),
+            TOOLS.len(),
+            allow.join(", ")
+        ),
+    }
+}
+
+pub fn format_natural_guide(intent: &str, phase: &str) -> String {
+    let norm = normalize_phase(phase);
+    let (playbook, next_step) = match norm {
+        "learning" => (
+            "1) Call rust_search_code / rust_symbols to inspect the codebase structure.\n\
+             2) Run rust_mine_conventions to see competing Rust patterns in this repo.\n\
+             3) Switch to 'design' or 'build' once you understand the target module.",
+            "Call rust_symbols or rust_search_code with your topic.",
+        ),
+        "design" => (
+            "1) Read openapi.yaml / asyncapi.yaml and run rust_contracts_audit.\n\
+             2) Check existing types and traits with rust_symbols.\n\
+             3) Define pure domain types and traits before implementing handlers or I/O.",
+            "Call rust_contracts_audit now to verify the workspace contracts.",
+        ),
+        "delivery" => (
+            "1) Audit contracts with rust_contracts_audit.\n\
+             2) Refresh living Antora docs via rust_doc_next_slice -> rust_doc_commit_slice.\n\
+             3) Run the full gate with rust_prepare_pr (fmt, check, clippy, test, audit).",
+            "Call rust_doc_next_slice (or rust_prepare_pr if docs are already up to date).",
+        ),
+        _ => (
+            "1) Edit 1 Rust file per turn (use rust_tx_apply_patch for transactional check+test with auto-rollback).\n\
+             2) Validate with rust_check, rust_clippy, rust_test, and rust_audit.\n\
+             3) Avoid unwrap/expect/panic!/todo! in production code.",
+            "Call rust_check or rust_audit to inspect current compiler and static-audit status.",
+        ),
+    };
+    format!(
+        "INTENT: {}\n{}\nPLAYBOOK ({norm}):\n{playbook}\nNEXT_STEP: {next_step}",
+        intent.trim(),
+        format_phase_activation(norm)
+    )
+}
+
+pub fn prompt_definitions() -> Value {
+    Value::Array(
+        PROMPTS
+            .iter()
+            .map(|(name, desc)| {
+                json::obj([
+                    ("name", Value::String((*name).into())),
+                    ("description", Value::String((*desc).into())),
+                ])
+            })
+            .collect(),
+    )
+}
+
+pub fn build_prompt_template(name: &str) -> &'static str {
+    match name {
+        "rustjig_learn" => "Activa la fase de aprendizaje llamando a rust_set_phase con phase='learning'. Usa rust_search_code, rust_symbols y rust_mine_conventions para entender la estructura del repositorio antes de proponer cambios.",
+        "rustjig_design" => "Activa la fase de diseño llamando a rust_set_phase con phase='design'. Ejecuta rust_contracts_audit, inspecciona los tipos existentes con rust_symbols y diseña tipos y traits de dominio puros antes de tocar adaptadores o I/O.",
+        "rustjig_build" => "Activa la fase de construcción llamando a rust_set_phase con phase='build'. Trabaja 1 archivo Rust por turno (usa rust_tx_apply_patch para aplicar cambios con validación y rollback automático) y verifica con rust_check, rust_clippy, rust_test y rust_audit.",
+        "rustjig_harden" => "Activa la fase de construcción (rust_set_phase phase='build'). Revisa los hallazgos de rust_audit (unwrap, expect, panic!, todo!, unsafe, secretos), añade tests cubriendo happy path y errores, y valida con rust_clippy y rust_mutants.",
+        "rustjig_deliver" => "Activa la fase de entrega llamando a rust_set_phase con phase='delivery'. Ejecuta rust_contracts_audit, actualiza la documentación viva con rust_doc_next_slice / rust_doc_commit_slice y ejecuta el gate completo con rust_prepare_pr.",
+        _ => "Llama primero a rust_guide con el objetivo del usuario en lenguaje natural para activar la fase óptima de rustjig y recibir el playbook exacto.",
+    }
+}
+
 pub fn tool_definitions() -> Value {
+    tool_definitions_for_phase("all")
+}
+
+pub fn tool_definitions_for_phase(phase: &str) -> Value {
+    let allow = phase_tool_allowlist(phase);
     Value::Array(
         TOOLS
             .iter()
+            .filter(|(name, _)| allow.is_none_or(|list| list.contains(name)))
             .map(|(name, desc)| {
                 let mut props = std::collections::BTreeMap::new();
                 if *name == "rust_search_code" {
                     props.insert("query".into(), json::obj([("type", Value::String("string".into()))]));
-                } else if *name == "rust_route_intent" {
+                } else if *name == "rust_route_intent" || *name == "rust_guide" {
                     props.insert("goal".into(), json::obj([("type", Value::String("string".into()))]));
+                } else if *name == "rust_set_phase" {
+                    props.insert("phase".into(), json::obj([("type", Value::String("string".into()))]));
                 } else if *name == "rust_tx_rollback" {
                     props.insert("file".into(), json::obj([("type", Value::String("string".into()))]));
                 } else if *name == "rust_tx_apply_patch" {
@@ -262,6 +460,21 @@ fn dispatch_tool(
         }
         "rust_contracts_audit" => Ok(contracts::audit_contracts(workspace)),
         "rust_mine_conventions" => Ok(conventions::mine_conventions(workspace)),
+        "rust_set_phase" => {
+            let phase = args
+                .and_then(|a| a.get("phase"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("all");
+            Ok(format_phase_activation(phase))
+        }
+        "rust_guide" => {
+            let goal = args
+                .and_then(|a| a.get("goal"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let phase = infer_phase_from_intent(goal);
+            Ok(format_natural_guide(goal, phase))
+        }
         other => Err(format!("unknown tool: {other}")),
     }
 }
@@ -305,6 +518,7 @@ fn format_cmd(res: cargo_runner::CommandResult) -> String {
 pub fn serve_stdio(workspace: &Path) -> io::Result<()> {
     let stdin = io::stdin();
     let mut stdout = io::stdout();
+    let mut active_phase: &'static str = "all";
     for line in stdin.lock().lines() {
         let line = line?;
         if line.trim().is_empty() {
@@ -318,6 +532,7 @@ pub fn serve_stdio(workspace: &Path) -> io::Result<()> {
         if id == Value::Null && method.starts_with("notifications/") {
             continue;
         }
+        let mut notify_tools_changed = false;
         let resp = match method {
             "initialize" => json::obj([
                 ("jsonrpc", Value::String("2.0".into())),
@@ -326,7 +541,13 @@ pub fn serve_stdio(workspace: &Path) -> io::Result<()> {
                     "result",
                     json::obj([
                         ("protocolVersion", Value::String("2024-11-05".into())),
-                        ("capabilities", json::obj([("tools", json::obj([]))])),
+                        (
+                            "capabilities",
+                            json::obj([
+                                ("tools", json::obj([("listChanged", Value::Bool(true))])),
+                                ("prompts", json::obj([("listChanged", Value::Bool(false))])),
+                            ]),
+                        ),
                         (
                             "serverInfo",
                             json::obj([
@@ -340,8 +561,44 @@ pub fn serve_stdio(workspace: &Path) -> io::Result<()> {
             "tools/list" => json::obj([
                 ("jsonrpc", Value::String("2.0".into())),
                 ("id", id),
-                ("result", json::obj([("tools", tool_definitions())])),
+                ("result", json::obj([("tools", tool_definitions_for_phase(active_phase))])),
             ]),
+            "prompts/list" => json::obj([
+                ("jsonrpc", Value::String("2.0".into())),
+                ("id", id),
+                ("result", json::obj([("prompts", prompt_definitions())])),
+            ]),
+            "prompts/get" => {
+                let name = req
+                    .get("params")
+                    .and_then(|p| p.get("name"))
+                    .and_then(|n| n.as_str())
+                    .unwrap_or("");
+                let text = build_prompt_template(name);
+                json::obj([
+                    ("jsonrpc", Value::String("2.0".into())),
+                    ("id", id),
+                    (
+                        "result",
+                        json::obj([
+                            ("description", Value::String(format!("rustjig prompt: {name}"))),
+                            (
+                                "messages",
+                                Value::Array(vec![json::obj([
+                                    ("role", Value::String("user".into())),
+                                    (
+                                        "content",
+                                        json::obj([
+                                            ("type", Value::String("text".into())),
+                                            ("text", Value::String(text.into())),
+                                        ]),
+                                    ),
+                                ])]),
+                            ),
+                        ]),
+                    ),
+                ])
+            }
             "tools/call" => {
                 let params = req.get("params");
                 let tool_name = params
@@ -349,6 +606,21 @@ pub fn serve_stdio(workspace: &Path) -> io::Result<()> {
                     .and_then(|n| n.as_str())
                     .unwrap_or("");
                 let tool_args = params.and_then(|p| p.get("arguments"));
+                if tool_name == "rust_set_phase" {
+                    let phase = tool_args
+                        .and_then(|a| a.get("phase"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("all");
+                    active_phase = normalize_phase(phase);
+                    notify_tools_changed = true;
+                } else if tool_name == "rust_guide" {
+                    let goal = tool_args
+                        .and_then(|a| a.get("goal"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    active_phase = infer_phase_from_intent(goal);
+                    notify_tools_changed = true;
+                }
                 match call_tool_with_args(tool_name, workspace, tool_args) {
                     Ok(text) => json::obj([
                         ("jsonrpc", Value::String("2.0".into())),
@@ -396,6 +668,13 @@ pub fn serve_stdio(workspace: &Path) -> io::Result<()> {
             ]),
         };
         writeln!(stdout, "{}", resp.to_json_string())?;
+        if notify_tools_changed {
+            let notif = json::obj([
+                ("jsonrpc", Value::String("2.0".into())),
+                ("method", Value::String("notifications/tools/list_changed".into())),
+            ]);
+            writeln!(stdout, "{}", notif.to_json_string())?;
+        }
         stdout.flush()?;
     }
     Ok(())
