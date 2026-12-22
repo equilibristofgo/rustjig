@@ -1,0 +1,4 @@
+[package]
+name = "discovery_and_relative"
+version = "0.1.0"
+edition = "2021"

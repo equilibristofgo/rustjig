@@ -1,0 +1,14 @@
+[package]
+name = "rustjig"
+version = "0.1.0"
+edition = "2021"
+description = "Deterministic Agent Harness & MCP Server for Rust projects"
+license = "MIT"
+
+[lib]
+name = "rustjig"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rustjig"
+path = "src/main.rs"
