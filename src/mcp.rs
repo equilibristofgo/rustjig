@@ -516,14 +516,31 @@ fn format_cmd(res: cargo_runner::CommandResult) -> String {
 }
 
 pub fn serve_stdio(workspace: &Path) -> io::Result<()> {
+    serve_stdio_with_phase(workspace, "all")
+}
+
+pub fn serve_stdio_with_phase(workspace: &Path, initial_phase: &str) -> io::Result<()> {
     let stdin = io::stdin();
     let mut stdout = io::stdout();
-    let mut active_phase: &'static str = "all";
+    let mut active_phase: &'static str = normalize_phase(initial_phase);
+    let wire_log_path = std::env::var("MCP_WIRE_LOG").ok().filter(|s| !s.is_empty());
+    let log_wire = |dir: &str, payload: &str| {
+        if let Some(ref path) = wire_log_path {
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+            {
+                let _ = writeln!(f, "{dir} {payload}");
+            }
+        }
+    };
     for line in stdin.lock().lines() {
         let line = line?;
         if line.trim().is_empty() {
             continue;
         }
+        log_wire("<-", &line);
         let Ok(req) = json::parse(&line) else {
             continue;
         };
@@ -667,13 +684,17 @@ pub fn serve_stdio(workspace: &Path) -> io::Result<()> {
                 ),
             ]),
         };
-        writeln!(stdout, "{}", resp.to_json_string())?;
+        let resp_str = resp.to_json_string();
+        log_wire("->", &resp_str);
+        writeln!(stdout, "{resp_str}")?;
         if notify_tools_changed {
             let notif = json::obj([
                 ("jsonrpc", Value::String("2.0".into())),
                 ("method", Value::String("notifications/tools/list_changed".into())),
             ]);
-            writeln!(stdout, "{}", notif.to_json_string())?;
+            let notif_str = notif.to_json_string();
+            log_wire("->", &notif_str);
+            writeln!(stdout, "{notif_str}")?;
         }
         stdout.flush()?;
     }

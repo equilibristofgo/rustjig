@@ -8,6 +8,7 @@ fn main() {
     let mut workspace = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut action: Option<String> = None;
     let mut query: Option<String> = None;
+    let mut phase: String = env::var("RUSTJIG_PHASE").unwrap_or_else(|_| "all".into());
     let mut init_roo = false;
 
     let mut i = 0;
@@ -16,6 +17,12 @@ fn main() {
             "--workspace" | "-w" => {
                 if let Some(p) = args.get(i + 1) {
                     workspace = PathBuf::from(p);
+                    i += 1;
+                }
+            }
+            "--phase" | "-p" => {
+                if let Some(p) = args.get(i + 1) {
+                    phase = p.clone();
                     i += 1;
                 }
             }
@@ -48,7 +55,7 @@ fn main() {
     let act = action.as_deref().unwrap_or("--explain");
     match act {
         "--mcp" => {
-            if let Err(e) = mcp::serve_stdio(&workspace) {
+            if let Err(e) = mcp::serve_stdio_with_phase(&workspace, &phase) {
                 eprintln!("MCP server error: {e}");
                 process::exit(1);
             }

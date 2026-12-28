@@ -27,4 +27,23 @@ cargo test
 ./target/release/rustjig --symbols --workspace sandboxes/01_task_service
 ./target/release/rustjig --prepare-pr --workspace sandboxes/01_task_service
 ./target/release/rustjig --init --workspace /path/to/your-rust-repo
+./target/release/rustjig --mcp --phase learning --workspace /path/to/your-rust-repo
 ```
+
+## Continue Timeouts & Tool Policies (Auto-Approve)
+
+The generated `.continue/mcpServers/*.yaml` configs set `connectionTimeout: 300000` (300 s) so slow local LLMs or long `cargo` runs do not time out prematurely.
+
+To auto-approve MCP tools without clicking *Continue* on every call, configure `~/.continue/permissions.yaml`:
+
+```yaml
+allow:
+  - mcp__gojig__*
+  - mcp__rustjig__*
+  - mcp__tsjig__*
+ask:
+  - Bash
+exclude: []
+```
+
+Changes to `~/.continue/permissions.yaml` take effect on the next Continue session. You can also toggle policies from the Continue **tools icon** in the chat bar.

@@ -28,7 +28,7 @@ pub fn init_workspace(workspace: &Path, init_roo: bool) -> Result<Vec<String>, S
     fs::create_dir_all(&continue_dir).map_err(|e| format!("create .continue failed: {e}"))?;
     let yaml_path = continue_dir.join("rustjig.yaml");
     let yaml = format!(
-        "name: rustjig\nversion: 0.1.0\nschema: v1\nmcpServers:\n  - name: rustjig\n    command: {exe}\n    args:\n      - \"--mcp\"\n      - \"--workspace\"\n      - \"{}\"\n",
+        "name: rustjig\nversion: 0.1.0\nschema: v1\nmcpServers:\n  - name: rustjig\n    command: {exe}\n    connectionTimeout: 300000\n    args:\n      - \"--mcp\"\n      - \"--workspace\"\n      - \"{}\"\n      - \"--phase\"\n      - \"build\"\n",
         abs_ws.display()
     );
     fs::write(&yaml_path, yaml).map_err(|e| format!("write rustjig.yaml failed: {e}"))?;
