@@ -18,13 +18,26 @@ pub fn log_tool_event(tool: &str, elapsed_ms: u128, ok: bool) {
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let line = json::obj([
-        ("ts", Value::Number(ts as f64)),
+        ("timestamp", Value::Number(ts as f64)),
+        ("event", Value::String("tool_call".to_string())),
         ("tool", Value::String(tool.to_string())),
         ("elapsed_ms", Value::Number(elapsed_ms as f64)),
         ("ok", Value::Bool(ok)),
     ])
     .to_json_string();
-    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
-        let _ = writeln!(f, "{line}");
+    let mut opts = OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    match opts.open(path) {
+        Ok(mut f) => {
+            if let Err(e) = writeln!(f, "{line}") {
+                eprintln!("[RUSTJIG_DIAGNOSTIC_LOG] Unable to write log: {e}");
+            }
+        }
+        Err(e) => eprintln!("[RUSTJIG_DIAGNOSTIC_LOG] Unable to open log: {e}"),
     }
 }

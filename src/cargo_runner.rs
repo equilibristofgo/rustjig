@@ -1,8 +1,21 @@
 //! Deterministic wrappers around `cargo check`, `cargo clippy`, `cargo fmt --check`,
 //! and `cargo test`.
 
+use std::io::Read;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+const DEFAULT_CARGO_TIMEOUT_SECS: u64 = 180;
+
+fn cargo_timeout() -> Duration {
+    let secs = std::env::var("RUSTJIG_CARGO_TIMEOUT_SECS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|&v| v > 0)
+        .unwrap_or(DEFAULT_CARGO_TIMEOUT_SECS);
+    Duration::from_secs(secs)
+}
 
 #[derive(Debug, Clone)]
 pub struct CommandResult {
@@ -24,25 +37,71 @@ fn run_cargo(workspace: &Path, args: &[&str]) -> CommandResult {
             stderr: format!("No Cargo.toml found in {}", workspace.display()),
         };
     }
-    match Command::new("cargo")
+    let timeout = cargo_timeout();
+    let mut child = match Command::new("cargo")
         .args(args)
         .current_dir(workspace)
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
     {
-        Ok(out) => CommandResult {
-            command: display,
-            ok: out.status.success(),
-            exit_code: out.status.code().unwrap_or(-1),
-            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-        },
-        Err(e) => CommandResult {
-            command: display,
-            ok: false,
-            exit_code: -1,
-            stdout: String::new(),
-            stderr: format!("failed to spawn cargo: {e}"),
-        },
+        Ok(c) => c,
+        Err(e) => {
+            return CommandResult {
+                command: display,
+                ok: false,
+                exit_code: -1,
+                stdout: String::new(),
+                stderr: format!("failed to spawn cargo: {e}"),
+            };
+        }
+    };
+
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let mut stdout = String::new();
+                let mut stderr = String::new();
+                if let Some(mut out) = child.stdout.take() {
+                    let _ = out.read_to_string(&mut stdout);
+                }
+                if let Some(mut err) = child.stderr.take() {
+                    let _ = err.read_to_string(&mut stderr);
+                }
+                return CommandResult {
+                    command: display,
+                    ok: status.success(),
+                    exit_code: status.code().unwrap_or(-1),
+                    stdout,
+                    stderr,
+                };
+            }
+            Ok(None) => {
+                if start.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return CommandResult {
+                        command: display,
+                        ok: false,
+                        exit_code: -1,
+                        stdout: String::new(),
+                        stderr: format!("cargo command timed out after {}s", timeout.as_secs()),
+                    };
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                return CommandResult {
+                    command: display,
+                    ok: false,
+                    exit_code: -1,
+                    stdout: String::new(),
+                    stderr: format!("failed waiting for cargo: {e}"),
+                };
+            }
+        }
     }
 }
 
