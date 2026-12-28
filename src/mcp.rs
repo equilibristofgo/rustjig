@@ -157,10 +157,15 @@ pub fn format_phase_activation(phase: &str) -> String {
             "STATUS: PHASE_ACTIVE ({norm} — {} tools exposed instead of {})\n\
              ACTIVE_TOOLS: {}\n\
              NOTIFICATION: Sent notifications/tools/list_changed to IDE.\n\
-             NEXT_STEP: Work on 1 Rust file per turn and validate with the active phase tools.",
+             NEXT_STEP: {}",
             allow.len(),
             TOOLS.len(),
-            allow.join(", ")
+            allow.join(", "),
+            if norm == "learning" {
+                "Call rust_search_code / rust_symbols / rust_mine_conventions directly as MCP tools (do NOT run rustjig via bash)."
+            } else {
+                "Work on 1 Rust file per turn and invoke active tools directly as MCP tools (do NOT run rustjig via bash)."
+            }
         ),
     }
 }
@@ -216,7 +221,7 @@ pub fn prompt_definitions() -> Value {
 
 pub fn build_prompt_template(name: &str) -> &'static str {
     match name {
-        "rustjig_learn" => "Activa la fase de aprendizaje llamando a rust_set_phase con phase='learning'. Usa rust_search_code, rust_symbols y rust_mine_conventions para entender la estructura del repositorio antes de proponer cambios.",
+        "rustjig_learn" => "Activa la fase de aprendizaje llamando a rust_set_phase con phase='learning' (usa las tools MCP directamente; NO ejecutes rustjig por bash).\n1) Usa rust_search_code y rust_symbols para localizar módulos, structs, traits y funciones relevantes.\n2) Ejecuta rust_mine_conventions para detectar patrones y convenciones del repositorio.\n3) Antes de proponer cambios, resume la estructura encontrada con rutas exactas y un diagrama Mermaid breve cuando ayude.",
         "rustjig_design" => "Activa la fase de diseño llamando a rust_set_phase con phase='design'. Ejecuta rust_contracts_audit, inspecciona los tipos existentes con rust_symbols y diseña tipos y traits de dominio puros antes de tocar adaptadores o I/O.",
         "rustjig_build" => "Activa la fase de construcción llamando a rust_set_phase con phase='build'. Trabaja 1 archivo Rust por turno (usa rust_tx_apply_patch para aplicar cambios con validación y rollback automático) y verifica con rust_check, rust_clippy, rust_test y rust_audit.",
         "rustjig_harden" => "Activa la fase de construcción (rust_set_phase phase='build'). Revisa los hallazgos de rust_audit (unwrap, expect, panic!, todo!, unsafe, secretos), añade tests cubriendo happy path y errores, y valida con rust_clippy y rust_mutants.",
